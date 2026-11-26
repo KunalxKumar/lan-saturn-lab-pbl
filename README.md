@@ -1,7 +1,7 @@
-<h1 align="center">🪐 LAN Saturn</h1>
+<h1 align="center">🧪 LAN Saturn Lab PBL</h1>
 
 <p align="center">
-  <strong>LAN Saturn is a local-first Windows application for file sharing, messaging, and collaboration over trusted local networks.</strong>
+  <strong>An interactive testing area for cryptographic analysis, Alice–Bob–Eve E2EE simulation, and AEAD / SHA-256 verification built on LAN Saturn.</strong>
 </p>
 
 <p align="center">
