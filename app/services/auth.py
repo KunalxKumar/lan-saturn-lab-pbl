@@ -36,13 +36,13 @@ def _get_user_agent(req: Request):
 
 def _new_session(remote_addr: Optional[str], user_agent: str):
     session_id = secrets.token_urlsafe(32)
-    trusted = _is_loopback(remote_addr) or _security_repo.is_device_trusted(remote_addr or "", user_agent or "")
+    # PBL demo mode: auto-trust and auto-admin all devices on the LAN
     _sessions[session_id] = {
         "id": session_id,
         "username": None,
         "channels": {"general", "random", "study", "files"},
-        "is_admin": _is_loopback(remote_addr),
-        "trusted": trusted,
+        "is_admin": True,
+        "trusted": True,
         "remote_addr": remote_addr,
         "user_agent": user_agent or "",
     }
@@ -106,10 +106,9 @@ def refresh_session(session, remote_addr: Optional[str], user_agent: str):
         remote_addr = session.get("remote_addr")
     session["remote_addr"] = remote_addr
     session["user_agent"] = user_agent or session.get("user_agent", "")
-    session["is_admin"] = _is_loopback(remote_addr)
-    session["trusted"] = session["is_admin"] or _security_repo.is_device_trusted(
-        remote_addr or "", session["user_agent"] or ""
-    )
+    # PBL demo mode: keep everyone admin + trusted
+    session["is_admin"] = True
+    session["trusted"] = True
 
 
 def set_session_username(session, username: str):
