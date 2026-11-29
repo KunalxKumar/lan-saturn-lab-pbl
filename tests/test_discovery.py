@@ -200,3 +200,23 @@ def test_concurrent_peer_announcements_and_cleanup():
 
     assert len(errors) == 0
 
+
+def test_lan_config_no_wildcard_cors_and_health(client):
+    from app.utils.network import get_allowed_origins
+    origins = get_allowed_origins(5000)
+    assert "*" not in origins
+    assert "http://127.0.0.1:5000" in origins
+    assert "http://localhost:5000" in origins
+    assert any(u in origins for u in origins)
+
+    health = client.get('/health')
+    assert health.status_code == 200
+    assert health.get_json()['success'] is True
+
+    api_health = client.get('/api/health')
+    assert api_health.status_code == 200
+    assert api_health.get_json()['status'] == 'ok'
+
+    targets = discovery._broadcast_targets()
+    assert (None, "<broadcast>") in targets
+

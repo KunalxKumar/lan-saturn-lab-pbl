@@ -2,56 +2,72 @@ import { useEffect, useRef, useState } from 'react';
 import io from 'socket.io-client';
 
 /**
- * Custom hook for managing the Socket.IO connection.
- * Handles connect/disconnect, user list, and exposes the socket ref.
+ * Custom hook for managing the Socket.IO connection with timeout,
+ * reconnection state, and optional manual LAN server URL override.
  */
-export default function useSocket(initialChannel, initialUsername) {
+export default function useSocket(initialChannel, initialUsername, serverUrl = '') {
     const socketRef = useRef(null);
     const [socket, setSocket] = useState(null);
     const [connectionStatus, setConnectionStatus] = useState('connecting');
+    const [connectionError, setConnectionError] = useState('');
     const [users, setUsers] = useState([]);
 
+    const channelRef = useRef(initialChannel);
+    const usernameRef = useRef(initialUsername);
+    channelRef.current = initialChannel;
+    usernameRef.current = initialUsername;
+
     useEffect(() => {
-        socketRef.current = io({
-            // Hotspot networks often allow the Socket.IO polling handshake but
-            // stall when Werkzeug tries to upgrade the connection to WebSocket.
-            // Polling is reliable on LAN/mobile-hotspot networks and still
-            // provides real-time delivery for this local chat.
-            transports: ['polling'],
-            upgrade: false,
+        setConnectionStatus('connecting');
+        setConnectionError('');
+
+        const target = serverUrl ? serverUrl.replace(/\/+$/, '') : undefined;
+        const client = io(target, {
+            transports: ['polling', 'websocket'],
+            withCredentials: true,
             reconnection: true,
             reconnectionAttempts: Infinity,
             reconnectionDelay: 1000,
-            timeout: 20000
+            reconnectionDelayMax: 5000,
+            timeout: 10000
         });
-        const socket = socketRef.current;
-        setSocket(socket);
+        socketRef.current = client;
+        setSocket(client);
 
-        socket.on('connect', () => {
+        client.on('connect', () => {
             setConnectionStatus('connected');
-            socket.emit('join_channel', {
-                channel: initialChannel,
-                username: initialUsername
+            setConnectionError('');
+            client.emit('join_channel', {
+                channel: channelRef.current,
+                username: usernameRef.current
             });
         });
 
-        socket.on('disconnect', () => {
+        client.on('disconnect', (reason) => {
             setConnectionStatus('disconnected');
+            if (reason && reason !== 'io client disconnect') {
+                setConnectionError(`Disconnected (${reason}). Reconnecting...`);
+            }
         });
 
-        socket.on('connect_error', () => {
-            setConnectionStatus('connection error');
+        client.on('connect_error', (err) => {
+            setConnectionStatus('error');
+            setConnectionError(err?.message || 'Unable to reach LAN Saturn server');
         });
 
-        socket.on('user_list', (data) => {
-            setUsers(data.users);
+        client.io?.on('reconnect_attempt', () => {
+            setConnectionStatus('reconnecting');
+        });
+
+        client.on('user_list', (data) => {
+            setUsers(data?.users || []);
         });
 
         return () => {
-            socket.disconnect();
+            client.disconnect();
             setSocket(null);
         };
-    }, []);
+    }, [serverUrl]);
 
-    return { socket, socketRef, connectionStatus, users };
+    return { socket, socketRef, connectionStatus, connectionError, users };
 }

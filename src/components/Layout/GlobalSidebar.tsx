@@ -4,10 +4,8 @@ import appLogo from '../../../assets/icons/app-logo-mono.svg';
 import attackLabIcon from '../../../assets/icons/mono/12-attack-lab.svg';
 
 export default function GlobalSidebar({ activeView, setActiveView }) {
-    const isLabEnabled =
-        import.meta.env.DEV ||
-        window.location.hostname === 'localhost' ||
-        window.location.hostname === '127.0.0.1';
+    // Crypto lab is always available — it's the PBL deliverable
+    const isLabEnabled = true;
 
     return (
         <aside className="w-[60px] h-full bg-[#000000] border-r border-[var(--border-subtle)] shrink-0 flex flex-col items-center py-3 gap-2.5 hidden md:flex z-10 relative">

@@ -50,7 +50,7 @@ export default function FileBrowser({ socket, username }) {
         socket.emit('announce_share', {
             username,
             folderName,
-            port: 5000
+            port: Number(window.location.port || 80)
         });
     };
 

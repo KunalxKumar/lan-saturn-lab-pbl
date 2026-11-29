@@ -1,3 +1,4 @@
+import ipaddress
 import json
 import logging
 import socket
@@ -6,14 +7,17 @@ import time
 import uuid
 from typing import Dict, List, Optional, Any
 
+from app.constants import DISCOVERY_PORT, PORT
+from app.utils.network import get_lan_ips, get_primary_lan_ip
+
 PROTOCOL_NAME = "lan-saturn"
 PROTOCOL_VERSION = 1
 MAX_PACKET_SIZE = 2048
 PEER_TTL_SECONDS = 15.0
 
-server_name = "LAN Saturn Server"
-broadcast_port = 5001
-web_port = 5000
+server_name = socket.gethostname() or "LAN Saturn Server"
+broadcast_port = DISCOVERY_PORT
+web_port = PORT
 is_running = False
 
 _device_id = str(uuid.uuid4())
@@ -145,39 +149,56 @@ def get_servers() -> List[Dict[str, Any]]:
         ]
 
 def _get_local_ip() -> str:
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        sock.connect(("10.255.255.255", 1))
-        return sock.getsockname()[0]
-    except Exception:
-        return "127.0.0.1"
-    finally:
-        sock.close()
+    return get_primary_lan_ip() or "127.0.0.1"
+
+
+def _broadcast_targets() -> List[tuple]:
+    """Build (bind_ip_or_None, target_ip) pairs for multi-NIC Windows/POSIX hosts.
+    # ponytail: assumes /24 subnet mask for directed broadcast; read netmask per-NIC if non-/24 LANs are used
+    """
+    targets: List[tuple] = [(None, "<broadcast>")]
+    for ip in get_lan_ips():
+        try:
+            bcast = str(ipaddress.IPv4Network(f"{ip}/24", strict=False).broadcast_address)
+            targets.append((ip, bcast))
+            targets.append((ip, "255.255.255.255"))
+        except ValueError:
+            continue
+    return targets
+
 
 def _broadcast_loop():
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
 
     while is_running:
-        try:
-            payload = json.dumps(
-                {
-                    "protocol": PROTOCOL_NAME,
-                    "version": PROTOCOL_VERSION,
-                    "device_id": get_device_id(),
-                    "device_name": server_name,
-                    "service_port": web_port,
-                    "capabilities": ["chat", "file-transfer"],
-                    # Maintain legacy fields for backward compatibility
-                    "service": "lan_saturn",
-                    "name": server_name,
-                    "ip": _get_local_ip(),
-                    "port": web_port,
-                }
-            ).encode("utf-8")
-            sock.sendto(payload, ("<broadcast>", broadcast_port))
-        except Exception as exc:
-            logging.error("Discovery broadcast error: %s", exc)
+        payload = json.dumps(
+            {
+                "protocol": PROTOCOL_NAME,
+                "version": PROTOCOL_VERSION,
+                "device_id": get_device_id(),
+                "device_name": server_name,
+                "service_port": web_port,
+                "capabilities": ["chat", "file-transfer"],
+                # Maintain legacy fields for backward compatibility
+                "service": "lan_saturn",
+                "name": server_name,
+                "ip": _get_local_ip(),
+                "port": web_port,
+            }
+        ).encode("utf-8")
+
+        for bind_ip, target_ip in _broadcast_targets():
+            try:
+                if bind_ip is None:
+                    sock.sendto(payload, (target_ip, broadcast_port))
+                else:
+                    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP) as nic_sock:
+                        nic_sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+                        nic_sock.bind((bind_ip, 0))
+                        nic_sock.sendto(payload, (target_ip, broadcast_port))
+            except Exception as exc:
+                logging.debug("Discovery broadcast error (%s -> %s): %s", bind_ip, target_ip, exc)
         time.sleep(3)
 
 def _listen_loop():
@@ -195,7 +216,7 @@ def _listen_loop():
         try:
             data, addr = sock.recvfrom(MAX_PACKET_SIZE + 512)
             peer_info = parse_discovery_packet(data, addr[0])
-            if peer_info:
+            if peer_info and peer_info["device_id"] != _device_id:
                 process_peer_announcement(peer_info, time.time())
         except socket.timeout:
             pass

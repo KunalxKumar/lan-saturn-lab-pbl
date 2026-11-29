@@ -18,7 +18,7 @@ import Calendar from './components/Calendar';
 import CryptoLabPage from './components/crypto-lab/CryptoLabPage';
 import SwipeToast from './components/motion/SwipeToast';
 import useSocket from './hooks/useSocket';
-import useChatMessages from './hooks/chat/useChatMessages';
+import useChatMessages, { LiveCryptoTrace } from './hooks/chat/useChatMessages';
 import useSocketEvents from './hooks/socket/useSocketEvents';
 import useEncryption from './hooks/encryption/useEncryption';
 import { useAppStore, useUIStore, useChatStore, useSecurityStore } from './store/appStore';
@@ -46,13 +46,28 @@ function App() {
     const [channelTasks, setChannelTasks] = useState([]);
     const [showLabDrawer, setShowLabDrawer] = useState(false);
     const [notificationsOpen, setNotificationsOpen] = useState(false);
+    const [serverUrl, setServerUrl] = useState(() => localStorage.getItem('lanSaturn_serverUrl') || '');
+    const [lastCryptoTrace, setLastCryptoTrace] = useState<LiveCryptoTrace | null>(null);
     const [sidebarOpen, setSidebarOpen] = useState(() =>
         typeof window !== 'undefined' ? window.innerWidth >= 768 : true
     );
 
+    const handleChangeServerUrl = (nextUrl: string) => {
+        setServerUrl(nextUrl);
+        if (nextUrl) {
+            localStorage.setItem('lanSaturn_serverUrl', nextUrl);
+        } else {
+            localStorage.removeItem('lanSaturn_serverUrl');
+        }
+    };
+
     const messagesEndRef = useRef(null);
 
-    const { socket, socketRef, connectionStatus, users } = useSocket(activeChannel, currentUsername);
+    const { socket, socketRef, connectionStatus, connectionError, users } = useSocket(
+        activeChannel,
+        currentUsername,
+        serverUrl
+    );
 
     const {
         messages,
@@ -71,7 +86,8 @@ function App() {
         activeChannel,
         currentUsername,
         activeView,
-        activeDmUser
+        activeDmUser,
+        onCryptoTrace: setLastCryptoTrace
     });
 
     useSocketEvents({
@@ -91,7 +107,8 @@ function App() {
         activeChannel,
         activeView,
         currentUsername,
-        channelPasswords
+        channelPasswords,
+        onCryptoTrace: setLastCryptoTrace
     });
 
     const availableDmUsers = useMemo(
@@ -135,10 +152,8 @@ function App() {
 
 
 
-    const isLabEnabled =
-        import.meta.env.DEV ||
-        window.location.hostname === 'localhost' ||
-        window.location.hostname === '127.0.0.1';
+    // Crypto lab is always available — it's the PBL deliverable
+    const isLabEnabled = true;
 
     // Sync /crypto-lab route in local/dev lab mode
     useEffect(() => {
@@ -448,6 +463,9 @@ function App() {
                 setSearchQuery={setSearchQuery}
                 currentUsername={currentUsername}
                 connectionStatus={connectionStatus}
+                connectionError={connectionError}
+                serverUrl={serverUrl}
+                onChangeServerUrl={handleChangeServerUrl}
                 sidebarOpen={sidebarOpen}
                 onToggleSidebar={() => setSidebarOpen((v) => !v)}
                 notificationsOpen={notificationsOpen}
@@ -504,7 +522,14 @@ function App() {
                     ) : activeView === 'calendar' ? (
                         <Calendar socket={socketRef.current} channel={activeChannel} username={currentUsername} />
                     ) : activeView === 'cryptolab' && isLabEnabled ? (
-                        <CryptoLabPage />
+                        <CryptoLabPage
+                            socket={socketRef.current}
+                            currentUsername={currentUsername}
+                            activeChannel={activeChannel}
+                            encryptionPassphrase={encryptionPassphrase}
+                            lastCryptoTrace={lastCryptoTrace}
+                            onlineUsers={users}
+                        />
                     ) : (
                         <div className="flex-1 flex min-h-0 overflow-hidden">
                             <div className="flex-1 flex flex-col min-w-0">
@@ -558,7 +583,14 @@ function App() {
                             </div>
                             {isLabEnabled && showLabDrawer && (
                                 <div className="w-[46%] min-w-[360px] max-w-[680px] border-l border-[var(--border-subtle)] overflow-y-auto bg-black/40 backdrop-blur-md">
-                                    <CryptoLabPage />
+                                    <CryptoLabPage
+                                        socket={socketRef.current}
+                                        currentUsername={currentUsername}
+                                        activeChannel={activeChannel}
+                                        encryptionPassphrase={encryptionPassphrase}
+                                        lastCryptoTrace={lastCryptoTrace}
+                                        onlineUsers={users}
+                                    />
                                 </div>
                             )}
                         </div>

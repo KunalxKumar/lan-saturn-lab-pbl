@@ -2,8 +2,9 @@ from pydantic import BaseModel, Field, field_validator
 from typing import List, Optional
 
 class SendMessageSchema(BaseModel):
+    clientId: Optional[str] = Field(default=None, max_length=100)
     username: str = Field(default="Anonymous", max_length=50)
-    message: str = Field(..., min_length=1)
+    message: str = Field(default="")
     channel: str = Field(default="general", max_length=50)
     timestamp: str = Field(default="")
     encrypted: bool = Field(default=False)
@@ -12,9 +13,15 @@ class SendMessageSchema(BaseModel):
     nonce: Optional[str] = Field(default="")
     type: Optional[str] = Field(default="text")
     dmUser: Optional[str] = Field(default=None)
+    to: Optional[str] = Field(default=None)
+    fromUser: Optional[str] = Field(default=None, alias="from")
+    filename: Optional[str] = Field(default=None)
+    encryptedFile: bool = Field(default=False)
     fileUrl: Optional[str] = Field(default=None)
     originalType: Optional[str] = Field(default=None)
     originalSize: Optional[int] = Field(default=0)
+
+    model_config = {"populate_by_name": True}
 
 class CreatePollSchema(BaseModel):
     question: str = Field(..., min_length=1, max_length=200)

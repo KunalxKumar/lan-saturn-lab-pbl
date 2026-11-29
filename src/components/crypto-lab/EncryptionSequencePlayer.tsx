@@ -2,18 +2,28 @@ import React, { useEffect, useState } from 'react';
 import { Play, Pause, SkipBack, SkipForward, RotateCcw } from 'lucide-react';
 import { ENCRYPTION_SEQUENCE_STEPS } from '../../crypto-lab/hashing';
 import { encryptText, decryptText } from '../../lib/crypto';
+import type { LiveCryptoTrace } from '../../hooks/chat/useChatMessages';
 import sodium from 'libsodium-wrappers-sumo';
 
-export default function EncryptionSequencePlayer() {
+export default function EncryptionSequencePlayer({ liveTrace }: { liveTrace?: LiveCryptoTrace | null } = {}) {
     const [stepIndex, setStepIndex] = useState(0);
     const [isPlaying, setIsPlaying] = useState(false);
     const [speed, setSpeed] = useState<0.5 | 1 | 2>(1);
+    const [sourceMode, setSourceMode] = useState<'live' | 'sandbox'>(liveTrace ? 'live' : 'sandbox');
     const [plaintext, setPlaintext] = useState('Meet at 19:00 UTC — bring the key.');
     const [demoResult, setDemoResult] = useState<{
+        bytesHex: string;
+        salt: string;
         nonce: string;
         ciphertext: string;
         recovered: string;
     } | null>(null);
+
+    useEffect(() => {
+        if (liveTrace) {
+            setSourceMode('live');
+        }
+    }, [liveTrace?.id]);
 
     // Compute real libsodium XChaCha20-Poly1305 output isolated from animation state
     useEffect(() => {
@@ -23,8 +33,12 @@ export default function EncryptionSequencePlayer() {
             const demoPass = 'saturn-demo-ephemeral-key';
             const sealed = encryptText(plaintext, demoPass);
             const recovered = decryptText(sealed.data, demoPass, sealed.salt, sealed.nonce);
+            const rawBytes = new TextEncoder().encode(plaintext);
+            const bytesHex = Array.from(rawBytes.slice(0, 24), (b) => b.toString(16).padStart(2, '0')).join(' ');
             if (!cancelled) {
                 setDemoResult({
+                    bytesHex: rawBytes.length > 24 ? `${bytesHex} ... (${rawBytes.length}B)` : `${bytesHex} (${rawBytes.length}B)`,
+                    salt: sealed.salt,
                     nonce: sealed.nonce,
                     ciphertext: sealed.data,
                     recovered,
@@ -169,31 +183,95 @@ export default function EncryptionSequencePlayer() {
                 </div>
 
                 <div className="space-y-2 text-[11px] border border-white/10 bg-zinc-950/70 p-3">
-                    <div className="flex items-center justify-between gap-2">
-                        <span className="text-zinc-500 uppercase">Demo Plaintext</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                            <button
+                                type="button"
+                                disabled={!liveTrace}
+                                onClick={() => setSourceMode('live')}
+                                className={`px-2 py-0.5 border text-[10px] cursor-pointer disabled:opacity-35 ${
+                                    sourceMode === 'live' && liveTrace ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'border-white/15 text-zinc-400'
+                                }`}
+                            >
+                                Live LAN Trace {liveTrace ? `(${liveTrace.direction})` : '(send/receive chat first)'}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setSourceMode('sandbox')}
+                                className={`px-2 py-0.5 border text-[10px] cursor-pointer ${
+                                    sourceMode === 'sandbox' || !liveTrace ? 'bg-white text-black border-white font-bold' : 'border-white/15 text-zinc-400'
+                                }`}
+                            >
+                                Sandbox Input
+                            </button>
+                        </div>
                         <span className="text-[10px] text-zinc-500">Actor: {step.actor.toUpperCase()}</span>
                     </div>
-                    <input
-                        type="text"
-                        value={plaintext}
-                        onChange={(e) => setPlaintext(e.target.value)}
-                        className="w-full bg-black border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-white"
-                    />
-                    {demoResult && (
+
+                    {sourceMode === 'live' && liveTrace ? (
                         <div className="space-y-1 pt-1 break-all">
                             <div>
-                                <span className="text-zinc-500">24B Nonce: </span>
-                                <span className="text-amber-300">{demoResult.nonce}</span>
+                                <span className="text-zinc-500">1. Route: </span>
+                                <span className="text-white">{liveTrace.sender} → {liveTrace.recipient}</span>
+                                <span className="text-zinc-400"> · Plaintext: "{liveTrace.plaintext}"</span>
                             </div>
                             <div>
-                                <span className="text-zinc-500">Ciphertext + 16B Tag: </span>
-                                <span className="text-zinc-300">{demoResult.ciphertext}</span>
+                                <span className="text-zinc-500">2. UTF-8 Bytes: </span>
+                                <span className="text-zinc-300">{liveTrace.plaintextBytesHex}</span>
                             </div>
                             <div>
-                                <span className="text-zinc-500">Bob Recovered: </span>
-                                <span className="text-emerald-400">{demoResult.recovered}</span>
+                                <span className="text-zinc-500">3. Argon2id Salt (16B): </span>
+                                <span className="text-zinc-300">{liveTrace.salt}</span>
+                            </div>
+                            <div>
+                                <span className="text-zinc-500">4–5. {liveTrace.encryptionVersion} · 24B Nonce: </span>
+                                <span className="text-amber-300">{liveTrace.nonce}</span>
+                            </div>
+                            <div>
+                                <span className="text-zinc-500">5. Wire Ciphertext + 16B Tag: </span>
+                                <span className="text-zinc-300">{liveTrace.ciphertext}</span>
+                            </div>
+                            <div>
+                                <span className="text-zinc-500">6–9. Transport / AEAD Auth / Delivery: </span>
+                                <span className={liveTrace.authStatus === 'verified' ? 'text-emerald-400' : 'text-rose-400'}>
+                                    {liveTrace.deliveryStatus.toUpperCase()} · AEAD {liveTrace.authStatus.toUpperCase()}
+                                    {liveTrace.error ? ` (${liveTrace.error})` : ''}
+                                </span>
                             </div>
                         </div>
+                    ) : (
+                        <>
+                            <input
+                                type="text"
+                                value={plaintext}
+                                onChange={(e) => setPlaintext(e.target.value)}
+                                className="w-full bg-black border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-white"
+                            />
+                            {demoResult && (
+                                <div className="space-y-1 pt-1 break-all">
+                                    <div>
+                                        <span className="text-zinc-500">UTF-8 Bytes: </span>
+                                        <span className="text-zinc-300">{demoResult.bytesHex}</span>
+                                    </div>
+                                    <div>
+                                        <span className="text-zinc-500">Argon2id Salt: </span>
+                                        <span className="text-zinc-300">{demoResult.salt}</span>
+                                    </div>
+                                    <div>
+                                        <span className="text-zinc-500">24B Nonce: </span>
+                                        <span className="text-amber-300">{demoResult.nonce}</span>
+                                    </div>
+                                    <div>
+                                        <span className="text-zinc-500">Ciphertext + 16B Tag: </span>
+                                        <span className="text-zinc-300">{demoResult.ciphertext}</span>
+                                    </div>
+                                    <div>
+                                        <span className="text-zinc-500">Bob Recovered: </span>
+                                        <span className="text-emerald-400">{demoResult.recovered}</span>
+                                    </div>
+                                </div>
+                            )}
+                        </>
                     )}
                 </div>
             </div>

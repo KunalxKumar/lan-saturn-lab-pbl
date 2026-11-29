@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { Search, History, Bell, HelpCircle, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Search, History, Bell, HelpCircle, PanelLeftClose, PanelLeftOpen, Wifi, RefreshCw } from 'lucide-react';
 import appLogo from '../../../assets/icons/app-logo.svg';
 
 export default function TopNavBar({
@@ -7,13 +7,62 @@ export default function TopNavBar({
     setSearchQuery,
     currentUsername,
     connectionStatus,
+    connectionError = '',
+    serverUrl = '',
+    onChangeServerUrl,
     sidebarOpen = true,
     onToggleSidebar,
     notificationsOpen = false,
     onToggleNotifications,
     notificationCount = 0
-}) {
+}: any) {
     const searchInputRef = useRef<HTMLInputElement | null>(null);
+    const [connectOpen, setConnectOpen] = useState(false);
+    const [manualHost, setManualHost] = useState(serverUrl || '');
+    const [connectFeedback, setConnectFeedback] = useState('');
+    const [peers, setPeers] = useState<any[]>([]);
+    const [lanUrls, setLanUrls] = useState<string[]>([]);
+
+    const loadDiscovery = async () => {
+        const base = serverUrl ? serverUrl.replace(/\/+$/, '') : '';
+        try {
+            const [peersRes, infoRes] = await Promise.all([
+                fetch(`${base}/api/peers`).then((r) => r.json()).catch(() => ({})),
+                fetch(`${base}/lan-info`).then((r) => r.json()).catch(() => ({}))
+            ]);
+            setPeers(peersRes?.peers || []);
+            setLanUrls(infoRes?.urls || []);
+        } catch {
+            // ignore discovery UI errors
+        }
+    };
+
+    useEffect(() => {
+        if (connectOpen) {
+            void loadDiscovery();
+        }
+    }, [connectOpen]);
+
+    const handleManualConnect = async (rawTarget: string) => {
+        const trimmed = rawTarget.trim().replace(/\/+$/, '');
+        if (!trimmed) {
+            setConnectFeedback('');
+            onChangeServerUrl?.('');
+            setConnectOpen(false);
+            return;
+        }
+        const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+        setConnectFeedback(`Checking ${normalized}/health...`);
+        try {
+            const res = await fetch(`${normalized}/health`, { signal: AbortSignal.timeout(4000) });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            setConnectFeedback('Connected to LAN host.');
+            onChangeServerUrl?.(normalized);
+            setConnectOpen(false);
+        } catch (err: any) {
+            setConnectFeedback(`Could not reach ${normalized}: ${err?.message || 'Timeout / blocked by firewall'}`);
+        }
+    };
 
     useEffect(() => {
         const onKeyDown = (e: KeyboardEvent) => {
@@ -44,10 +93,107 @@ export default function TopNavBar({
                 )}
                 <img src={appLogo} alt="" className="w-7 h-7" />
                 <span className="text-lg font-black text-[#dfe2eb] tracking-tight">LAN Saturn</span>
-                <span className={`text-[11px] px-2 py-0.5 rounded-full font-mono flex items-center gap-1.5 ${connectionStatus === 'connected' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'}`}>
-                    <span className={`w-1.5 h-1.5 rounded-full ${connectionStatus === 'connected' ? 'bg-emerald-400' : 'bg-rose-400'}`}></span>
-                    {connectionStatus === 'connected' ? 'Connected' : 'Offline'}
-                </span>
+                <div className="relative">
+                    <button
+                        type="button"
+                        onClick={() => setConnectOpen((v) => !v)}
+                        className={`text-[11px] px-2 py-0.5 rounded-full font-mono flex items-center gap-1.5 cursor-pointer border ${
+                            connectionStatus === 'connected'
+                                ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+                                : connectionStatus === 'reconnecting' || connectionStatus === 'connecting'
+                                ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                                : 'bg-rose-500/20 text-rose-400 border-rose-500/30'
+                        }`}
+                        title={connectionError || 'Click to view LAN URLs, peers, or connect manually by IP:port'}
+                    >
+                        <span className={`w-1.5 h-1.5 rounded-full ${connectionStatus === 'connected' ? 'bg-emerald-400' : connectionStatus === 'reconnecting' || connectionStatus === 'connecting' ? 'bg-amber-300 animate-pulse' : 'bg-rose-400'}`}></span>
+                        <span>{connectionStatus === 'connected' ? 'Connected' : connectionStatus}</span>
+                    </button>
+
+                    {connectOpen && (
+                        <div className="absolute left-0 top-9 w-80 p-3 rounded-xl bg-[#0a0a0c] border border-white/15 shadow-2xl z-50 text-xs font-mono space-y-3">
+                            <div className="flex items-center justify-between">
+                                <span className="text-white font-bold flex items-center gap-1.5">
+                                    <Wifi size={13} /> LAN Connection
+                                </span>
+                                <button type="button" onClick={() => void loadDiscovery()} className="text-zinc-400 hover:text-white p-1 cursor-pointer" title="Refresh peers">
+                                    <RefreshCw size={12} />
+                                </button>
+                            </div>
+                            <div className="text-[11px] text-zinc-400">
+                                Endpoint: <span className="text-zinc-200">{serverUrl || (typeof window !== 'undefined' ? window.location.origin : '')}</span>
+                            </div>
+                            {connectionError && (
+                                <div className="text-[11px] text-rose-400 bg-rose-500/10 border border-rose-500/20 p-2 rounded">
+                                    {connectionError}
+                                </div>
+                            )}
+                            {lanUrls.length > 0 && (
+                                <div className="space-y-1">
+                                    <div className="text-[10px] text-zinc-500 uppercase">Share URL for other devices</div>
+                                    {lanUrls.map((u) => (
+                                        <div key={u} className="text-[11px] text-emerald-400 bg-white/[0.03] px-2 py-1 rounded border border-white/10 select-all">
+                                            {u}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                            {peers.length > 0 && (
+                                <div className="space-y-1">
+                                    <div className="text-[10px] text-zinc-500 uppercase">Discovered Peers</div>
+                                    {peers.map((p) => (
+                                        <button
+                                            key={p.device_id}
+                                            type="button"
+                                            onClick={() => void handleManualConnect(`http://${p.ip}:${p.port}`)}
+                                            className="w-full text-left text-[11px] text-zinc-200 hover:bg-white/10 px-2 py-1 rounded border border-white/10 flex justify-between cursor-pointer"
+                                        >
+                                            <span>{p.name}</span>
+                                            <span className="text-zinc-400">{p.ip}:{p.port}</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                            <form
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    void handleManualConnect(manualHost);
+                                }}
+                                className="space-y-1.5 pt-1 border-t border-white/10"
+                            >
+                                <div className="text-[10px] text-zinc-500 uppercase">Manual Connect (IP:Port)</div>
+                                <div className="flex gap-1.5">
+                                    <input
+                                        type="text"
+                                        value={manualHost}
+                                        onChange={(e) => setManualHost(e.target.value)}
+                                        placeholder="192.168.1.11:5000"
+                                        className="flex-1 bg-black border border-white/15 rounded px-2 py-1 text-[11px] text-white focus:outline-none focus:border-white"
+                                    />
+                                    <button type="submit" className="px-2.5 py-1 bg-white text-black rounded text-[11px] font-bold cursor-pointer">
+                                        Connect
+                                    </button>
+                                </div>
+                                {serverUrl && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setManualHost('');
+                                            onChangeServerUrl?.('');
+                                            setConnectOpen(false);
+                                        }}
+                                        className="text-[10px] text-zinc-400 hover:text-white underline cursor-pointer"
+                                    >
+                                        Reset to current origin
+                                    </button>
+                                )}
+                                {connectFeedback && (
+                                    <div className="text-[10px] text-amber-300">{connectFeedback}</div>
+                                )}
+                            </form>
+                        </div>
+                    )}
+                </div>
             </div>
 
             {/* Search Bar */}

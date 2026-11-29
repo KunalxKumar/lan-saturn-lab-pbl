@@ -1,7 +1,16 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Settings } from 'lucide-react';
 
 export default function UserProfile({ currentUsername, setCurrentUsername }) {
+    const [draft, setDraft] = useState(currentUsername);
+    useEffect(() => { setDraft(currentUsername); }, [currentUsername]);
+
+    const commit = () => {
+        const cleaned = draft.trim() || 'Anonymous';
+        setDraft(cleaned);
+        if (cleaned !== currentUsername) setCurrentUsername(cleaned);
+    };
+
     return (
         <div className="user-profile-card p-3 mx-2 my-2 rounded-xl bg-saturn-card/60 backdrop-blur border border-white/5 flex items-center gap-3">
             <div className="user-avatar-wrapper relative flex-shrink-0">
@@ -13,9 +22,11 @@ export default function UserProfile({ currentUsername, setCurrentUsername }) {
             <div className="user-info flex-1 flex flex-col min-w-0">
                 <input
                     className="username-edit-input bg-transparent border-b border-transparent hover:border-[var(--border-strong)] focus:border-[var(--accent-secure)] text-xs font-semibold text-[var(--text-primary)] outline-none w-full truncate"
-                    value={currentUsername}
-                    onChange={(e) => setCurrentUsername(e.target.value || 'Anonymous')}
-                    title="Edit username"
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onBlur={commit}
+                    onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+                    title="Edit username (press Enter or blur to apply)"
                 />
                 <span className="user-status-text text-[10px] text-[var(--text-secondary)]">Online</span>
             </div>

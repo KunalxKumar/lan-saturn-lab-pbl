@@ -6,10 +6,21 @@ export default function SecurityPanel({ socket, channel, username, encryptionPas
     const [password, setPassword] = useState('');
     const [inviteCode, setInviteCode] = useState('');
     const [statusMessage, setStatusMessage] = useState('');
+    const [isAdmin, setIsAdmin] = useState(false);
 
     useEffect(() => {
+        fetch('/api/session')
+            .then((r) => r.json())
+            .then((data) => {
+                const admin = Boolean(data?.isAdmin);
+                setIsAdmin(admin);
+                if (admin && socket) {
+                    socket.emit('get_device_list');
+                }
+            })
+            .catch(() => {});
+
         if (!socket) return;
-        socket.emit('get_device_list');
 
         socket.on('device_list_updated', (data) => {
             setDevices(data.devices || []);
@@ -78,6 +89,12 @@ export default function SecurityPanel({ socket, channel, username, encryptionPas
                 {statusMessage && (
                     <div className="bg-[var(--accent-secure)]/20 border border-[var(--accent-secure)] text-[var(--accent-secure)] text-xs font-mono px-4 py-2 rounded-xl animate-pulse">
                         {statusMessage}
+                    </div>
+                )}
+
+                {!isAdmin && (
+                    <div className="bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-mono px-4 py-2.5 rounded-xl">
+                        Connected as LAN peer. E2EE passphrase works on all devices; host admin controls require opening http://127.0.0.1 on the host PC.
                     </div>
                 )}
 

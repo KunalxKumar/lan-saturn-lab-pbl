@@ -100,22 +100,26 @@ def handle_join_channel(data):
 def handle_message(data):
     if not require_socket_trusted():
         emit('security_error', {'message': 'Your device is untrusted. Please request administrator approval.'}, to=request.sid)
-        return
+        return {'ok': False, 'error': 'untrusted'}
 
     try:
-        schema = SendMessageSchema(**data)
+        schema = SendMessageSchema(**(data or {}))
     except ValidationError:
         emit('error', {'message': 'Invalid message validation format'}, to=request.sid)
-        return
+        return {'ok': False, 'error': 'invalid_format'}
+
+    if not schema.message:
+        emit('error', {'message': 'Message cannot be empty'}, to=request.sid)
+        return {'ok': False, 'error': 'empty_message'}
 
     if not require_socket_channel(schema.channel):
         emit('security_error', {'message': 'Channel access denied'}, to=request.sid)
-        return
+        return {'ok': False, 'error': 'channel_denied'}
 
     session = get_socket_session()
     username = get_session_username(session, f'User-{request.sid[:4]}')
 
-    msg_id = f'msg_{uuid.uuid4().hex}'
+    msg_id = schema.clientId or f'msg_{uuid.uuid4().hex}'
     msg = Message(
         id=msg_id,
         username=username,
@@ -137,6 +141,7 @@ def handle_message(data):
 
     room_name = f'channel_{schema.channel}'
     emit('receive_message', msg.to_dict(), to=room_name, include_self=False)
+    return {'ok': True, 'id': msg_id, 'timestamp': msg.timestamp}
 
 @socketio.on('typing_start')
 def handle_typing_start(data):
@@ -152,32 +157,33 @@ def handle_typing_stop(data):
 def handle_file_share(data):
     if not require_socket_trusted():
         emit('security_error', {'message': 'Your device is untrusted. Please request administrator approval.'}, to=request.sid)
-        return
+        return {'ok': False, 'error': 'untrusted'}
 
     try:
-        schema = SendMessageSchema(**data)
+        schema = SendMessageSchema(**(data or {}))
     except ValidationError:
-        return
+        return {'ok': False, 'error': 'invalid_format'}
 
     if not require_socket_channel(schema.channel):
         emit('security_error', {'message': 'Channel access denied'}, to=request.sid)
-        return
+        return {'ok': False, 'error': 'channel_denied'}
 
     session = get_socket_session()
     username = get_session_username(session, f'User-{request.sid[:4]}')
 
-    msg_id = f'msg_{uuid.uuid4().hex}'
+    filename = schema.filename or schema.message or 'Shared file'
+    msg_id = schema.clientId or f'file_{uuid.uuid4().hex}'
     msg = Message(
         id=msg_id,
         username=username,
-        message=schema.message,
+        message=filename,
         channel=schema.channel,
         timestamp=schema.timestamp or str(int(time.time() * 1000)),
-        encrypted=schema.encrypted,
+        encrypted=schema.encryptedFile or schema.encrypted,
         encryption_version=schema.encryptionVersion or '',
         salt=schema.salt or '',
         nonce=schema.nonce or '',
-        type=schema.type or 'file',
+        type='file',
         dm_user=schema.dmUser,
         file_url=schema.fileUrl,
         original_type=schema.originalType,
@@ -186,8 +192,18 @@ def handle_file_share(data):
 
     chat_repo.add_message(msg)
 
+    payload = {
+        **msg.to_dict(),
+        'filename': filename,
+        'fileUrl': schema.fileUrl,
+        'originalType': schema.originalType,
+        'originalSize': schema.originalSize,
+        'encryptedFile': bool(schema.encryptedFile or schema.encrypted),
+        'encryptionVersion': schema.encryptionVersion or '',
+    }
     room_name = f'channel_{schema.channel}'
-    emit('file_shared', msg.to_dict(), to=room_name, include_self=False)
+    emit('file_shared', payload, to=room_name, include_self=False)
+    return {'ok': True, 'id': msg_id}
 
 @socketio.on('add_reaction')
 def handle_reaction(data):
@@ -206,21 +222,22 @@ def handle_reaction(data):
 def handle_private_message(data):
     if not require_socket_trusted():
         emit('security_error', {'message': 'Your device is untrusted. Please request administrator approval.'}, to=request.sid)
-        return
+        return {'ok': False, 'error': 'untrusted'}
 
     try:
-        schema = SendMessageSchema(**data)
+        schema = SendMessageSchema(**(data or {}))
     except ValidationError:
-        return
+        return {'ok': False, 'error': 'invalid_format'}
 
-    if not schema.dmUser:
-        return
+    target_user = schema.dmUser or schema.to
+    if not target_user or not schema.message:
+        return {'ok': False, 'error': 'missing_recipient_or_message'}
 
     session = get_socket_session()
     username = get_session_username(session, f'User-{request.sid[:4]}')
-    target_sid = state_manager.get_user_sid(schema.dmUser)
+    target_sid = state_manager.get_user_sid(target_user)
 
-    msg_id = f'msg_{uuid.uuid4().hex}'
+    msg_id = schema.clientId or f'dm_{uuid.uuid4().hex}'
     msg = Message(
         id=msg_id,
         username=username,
@@ -232,7 +249,7 @@ def handle_private_message(data):
         salt=schema.salt or '',
         nonce=schema.nonce or '',
         type='private',
-        dm_user=schema.dmUser,
+        dm_user=target_user,
         file_url=schema.fileUrl,
         original_type=schema.originalType,
         original_size=schema.originalSize
@@ -241,7 +258,8 @@ def handle_private_message(data):
     chat_repo.add_message(msg)
 
     if target_sid:
-        emit('private_message', msg.to_dict(), to=target_sid)
+        emit('private_message', {**msg.to_dict(), 'from': username, 'to': target_user}, to=target_sid)
+    return {'ok': True, 'id': msg_id, 'delivered': bool(target_sid)}
 
 @socketio.on('announce_share')
 def handle_announce_share(data):

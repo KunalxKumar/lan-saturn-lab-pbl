@@ -1,6 +1,9 @@
 import os
 
-PORT = 5000
+HOST = os.environ.get("LAN_SATURN_HOST", "0.0.0.0")
+PORT = int(os.environ.get("LAN_SATURN_PORT", "5000"))
+DISCOVERY_PORT = int(os.environ.get("LAN_SATURN_DISCOVERY_PORT", "5001"))
+PUBLIC_HOST = os.environ.get("LAN_SATURN_PUBLIC_HOST", "").strip()
 DEFAULT_USERNAME = "Anonymous"
 DEFAULT_CHANNEL = "general"
 MAX_UPLOAD_SIZE = 55 * 1024 * 1024  # 55 MB

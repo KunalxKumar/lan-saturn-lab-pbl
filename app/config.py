@@ -1,7 +1,8 @@
 import os
 import sys
 import secrets
-from app.constants import MAX_UPLOAD_SIZE
+from app.constants import DISCOVERY_PORT, HOST, MAX_UPLOAD_SIZE, PORT
+from app.utils.network import get_allowed_origins
 
 if getattr(sys, 'frozen', False):
     # PyInstaller temporary folder
@@ -12,11 +13,15 @@ else:
 
 class Config:
     SECRET_KEY = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
+    HOST = HOST
+    PORT = PORT
+    DISCOVERY_PORT = DISCOVERY_PORT
     UPLOAD_FOLDER = os.path.join(BASE_DIR, 'uploads')
     NOTES_FOLDER = os.path.join(BASE_DIR, 'notes')
     MAX_CONTENT_LENGTH = MAX_UPLOAD_SIZE
     DATABASE_PATH = os.path.join(BASE_DIR, 'lan_saturn.db')
-    SOCKET_ALLOWED_ORIGINS = '*'
+    SOCKET_ALLOWED_ORIGINS = get_allowed_origins(PORT)
+    AUTO_TRUST_LAN = os.environ.get('LAN_SATURN_AUTO_TRUST', '0').lower() in ('1', 'true', 'yes')
 
     @classmethod
     def init_app(cls, app):

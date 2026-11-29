@@ -1,9 +1,7 @@
 from flask_socketio import SocketIO
-from app.config import Config
 
-# Initialize Socket.IO instance without binding it to an app yet
+# Initialize Socket.IO instance; CORS origins are bound in create_app() from Config
 socketio = SocketIO(
-    cors_allowed_origins='*',
     async_mode='threading',
     ping_interval=25,
     ping_timeout=60

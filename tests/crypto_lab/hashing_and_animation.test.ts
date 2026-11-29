@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import sodium from 'libsodium-wrappers-sumo';
 import {
     ENCRYPTION_SEQUENCE_STEPS,
     countDifferentHexNibbles,
     sha256Hex,
 } from '../../src/crypto-lab/hashing';
+import { encryptText, decryptText } from '../../src/lib/crypto';
 
 describe('SHA-256 Hashing Laboratory & 9-Stage Animation', () => {
     it('matches official NIST SHA-256 test vectors', async () => {
@@ -34,5 +36,21 @@ describe('SHA-256 Hashing Laboratory & 9-Stage Animation', () => {
             expect(step.attackerView.length).toBeGreaterThan(0);
             expect(step.securityProperty.length).toBeGreaterThan(0);
         }
+    });
+
+    it('production XChaCha20-Poly1305 + Argon2id encrypts, rejects wrong key, and rejects tampering', async () => {
+        await sodium.ready;
+        const pass = 'shared-lan-passphrase';
+        const s1 = encryptText('Hello Bob on LAN', pass);
+        const s2 = encryptText('Hello Bob on LAN', pass);
+        expect(s1.nonce).not.toBe(s2.nonce);
+        expect(s1.data).not.toBe(s2.data);
+        expect(decryptText(s1.data, pass, s1.salt, s1.nonce)).toBe('Hello Bob on LAN');
+
+        expect(() => decryptText(s1.data, 'wrong-passphrase', s1.salt, s1.nonce)).toThrow();
+        const bytes = sodium.from_base64(s1.data, sodium.base64_variants.ORIGINAL);
+        bytes[0] ^= 0xff;
+        const tampered = sodium.to_base64(bytes, sodium.base64_variants.ORIGINAL);
+        expect(() => decryptText(tampered, pass, s1.salt, s1.nonce)).toThrow();
     });
 });

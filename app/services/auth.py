@@ -1,3 +1,4 @@
+import ipaddress
 import secrets
 from typing import Optional
 
@@ -14,6 +15,23 @@ _security_repo = SecurityRepository()
 
 def _is_loopback(remote_addr: Optional[str]) -> bool:
     return remote_addr in {"127.0.0.1", "::1", "localhost"}
+
+
+def _is_auto_trusted_lan(remote_addr: Optional[str]) -> bool:
+    """Trust RFC1918/link-local peers automatically only when AUTO_TRUST_LAN is enabled."""
+    if not remote_addr:
+        return False
+    try:
+        enabled = bool(current_app and current_app.config.get("AUTO_TRUST_LAN", False))
+    except RuntimeError:
+        enabled = False
+    if not enabled:
+        return False
+    try:
+        ip = ipaddress.ip_address(remote_addr)
+        return ip.is_private or ip.is_link_local or ip.is_loopback
+    except ValueError:
+        return False
 
 
 def _get_remote_addr(req: Request):
@@ -36,13 +54,18 @@ def _get_user_agent(req: Request):
 
 def _new_session(remote_addr: Optional[str], user_agent: str):
     session_id = secrets.token_urlsafe(32)
-    # PBL demo mode: auto-trust and auto-admin all devices on the LAN
+    is_admin = _is_loopback(remote_addr)
+    trusted = (
+        is_admin
+        or _is_auto_trusted_lan(remote_addr)
+        or _security_repo.is_device_trusted(remote_addr or "", user_agent or "")
+    )
     _sessions[session_id] = {
         "id": session_id,
         "username": None,
         "channels": {"general", "random", "study", "files"},
-        "is_admin": True,
-        "trusted": True,
+        "is_admin": is_admin,
+        "trusted": trusted,
         "remote_addr": remote_addr,
         "user_agent": user_agent or "",
     }
@@ -106,9 +129,12 @@ def refresh_session(session, remote_addr: Optional[str], user_agent: str):
         remote_addr = session.get("remote_addr")
     session["remote_addr"] = remote_addr
     session["user_agent"] = user_agent or session.get("user_agent", "")
-    # PBL demo mode: keep everyone admin + trusted
-    session["is_admin"] = True
-    session["trusted"] = True
+    session["is_admin"] = _is_loopback(remote_addr)
+    session["trusted"] = (
+        session["is_admin"]
+        or _is_auto_trusted_lan(remote_addr)
+        or _security_repo.is_device_trusted(remote_addr or "", session["user_agent"] or "")
+    )
 
 
 def set_session_username(session, username: str):

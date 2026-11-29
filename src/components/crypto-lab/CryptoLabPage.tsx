@@ -50,7 +50,16 @@ function nowTime(): string {
     return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
-export default function CryptoLabPage() {
+import type { LiveCryptoTrace } from '../../hooks/chat/useChatMessages';
+
+export default function CryptoLabPage({ socket, currentUsername, activeChannel, encryptionPassphrase, lastCryptoTrace, onlineUsers }: {
+    socket?: any;
+    currentUsername?: string;
+    activeChannel?: string;
+    encryptionPassphrase?: string;
+    lastCryptoTrace?: LiveCryptoTrace | null;
+    onlineUsers?: string[];
+} = {}) {
     const [aliceIdentity, setAliceIdentity] = useState<PeerIdentity | null>(null);
     const [bobIdentity, setBobIdentity] = useState<PeerIdentity | null>(null);
     const [aliceSession, setAliceSession] = useState<SecureChatSession | null>(null);
@@ -75,6 +84,40 @@ export default function CryptoLabPage() {
     const [isBenchmarking, setIsBenchmarking] = useState(false);
     const [toasts, setToasts] = useState<LabToast[]>([]);
     const [labTab, setLabTab] = useState<'all' | 'simulation' | 'verify'>('all');
+
+    // Live LAN message feed — combines outbound/inbound real traces from LAN Saturn
+    const [liveFeed, setLiveFeed] = useState<Array<{
+        id: string;
+        direction: string;
+        from: string;
+        channel: string;
+        encrypted: boolean;
+        encryptionVersion?: string;
+        authStatus?: string;
+        deliveryStatus?: string;
+        ciphertextPreview: string;
+        timestamp: string;
+    }>>([]);
+
+    useEffect(() => {
+        if (!lastCryptoTrace) return;
+        setLiveFeed((prev) => {
+            const entry = {
+                id: lastCryptoTrace.id,
+                direction: lastCryptoTrace.direction,
+                from: lastCryptoTrace.sender,
+                channel: lastCryptoTrace.recipient,
+                encrypted: lastCryptoTrace.encryptionVersion !== '',
+                encryptionVersion: lastCryptoTrace.encryptionVersion,
+                authStatus: lastCryptoTrace.authStatus,
+                deliveryStatus: lastCryptoTrace.deliveryStatus,
+                ciphertextPreview: lastCryptoTrace.ciphertext.slice(0, 48) + (lastCryptoTrace.ciphertext.length > 48 ? '...' : ''),
+                timestamp: new Date(lastCryptoTrace.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+            };
+            const without = prev.filter((item) => item.id !== entry.id);
+            return [entry, ...without].slice(0, 30);
+        });
+    }, [lastCryptoTrace]);
 
     const pushToast = (
         title: string,
@@ -609,7 +652,7 @@ export default function CryptoLabPage() {
                             </span>
                         </div>
                         <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                            Alice ↔ Bob · X25519 · HKDF-SHA256 · AES-256-GCM / AES-256-CBC · Eve intercepts
+                            {currentUsername ? `Live LAN: ${currentUsername} → #${activeChannel || 'general'} (${(onlineUsers || []).length} online) · ` : ''}Alice ↔ Bob · X25519 · HKDF-SHA256 · AES-256-GCM / XChaCha20-Poly1305 · Eve intercepts in isolation
                         </p>
                     </div>
 
@@ -723,8 +766,39 @@ export default function CryptoLabPage() {
                     />
                 )}
 
-                <EncryptionSequencePlayer />
+                <EncryptionSequencePlayer liveTrace={lastCryptoTrace} />
                 <HashingLab />
+
+                {/* Live LAN Encrypted Traffic Feed */}
+                {liveFeed.length > 0 && (
+                    <section className="space-y-2">
+                        <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                            Live LAN Encrypted Traffic ({liveFeed.length})
+                        </h3>
+                        <div className="max-h-48 overflow-y-auto space-y-1 bg-[var(--bg-panel)] border border-[var(--border-subtle)] rounded-lg p-2">
+                            {liveFeed.map((entry) => (
+                                <div key={entry.id} className="flex items-start gap-2 text-[11px] font-mono py-1 border-b border-white/5 last:border-0">
+                                    <span className="text-[var(--text-muted)] shrink-0">{entry.timestamp}</span>
+                                    <span className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] ${
+                                        entry.authStatus === 'verified'
+                                            ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                                            : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+                                    }`}>
+                                        {entry.direction === 'outbound' ? 'TX' : 'RX'} · {entry.deliveryStatus || 'ok'}
+                                    </span>
+                                    <span className="text-[var(--text-secondary)]">
+                                        <span className="text-white">{entry.from}</span>
+                                        {' → '}
+                                        <span className="text-[var(--text-muted)]">{entry.channel}</span>
+                                    </span>
+                                    <span className="text-[var(--text-muted)] truncate flex-1">
+                                        {entry.ciphertextPreview}
+                                    </span>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+                )}
 
                 <footer className="text-[11px] font-mono text-[var(--text-muted)] flex items-center gap-2 pt-1">
                     <Terminal className="w-3.5 h-3.5 text-[var(--text-muted)]" />

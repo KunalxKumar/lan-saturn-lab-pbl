@@ -100,8 +100,25 @@ export default function MessageBubble({ message, onReact, onDecryptFile, current
                     <span className="message-username font-semibold text-sm text-on-surface">{message.username}</span>
                     <span className="message-time text-xs text-on-surface-variant font-mono">{formatTime(message.timestamp)}</span>
                     {message.isEncrypted && (
-                        <span className="message-e2ee-badge text-[var(--accent-secure)] flex items-center gap-1 text-[11px]" title="End-to-End Encrypted">
+                        <span
+                            className={`message-e2ee-badge flex items-center gap-1 text-[11px] ${message.authStatus === 'failed' ? 'text-[var(--accent-danger)]' : 'text-[var(--accent-secure)]'}`}
+                            title={message.authStatus === 'failed' ? 'Cryptographic verification failed' : 'End-to-End Encrypted & AEAD Verified'}
+                        >
                             <Shield size={12} />
+                            {message.authStatus === 'failed' && <span>Auth Failed</span>}
+                        </span>
+                    )}
+                    {message.isOwn && message.deliveryStatus && (
+                        <span
+                            className={`text-[10px] font-mono ${
+                                message.deliveryStatus === 'failed'
+                                    ? 'text-[var(--accent-danger)]'
+                                    : message.deliveryStatus === 'sending'
+                                    ? 'text-[var(--text-muted)]'
+                                    : 'text-[var(--accent-secure)]'
+                            }`}
+                        >
+                            {message.deliveryStatus === 'sending' ? 'sending...' : message.deliveryStatus === 'delivered' ? '✓ delivered' : '✕ failed'}
                         </span>
                     )}
                     {message.isPrivate && <span className="message-private-badge text-xs bg-[var(--accent-danger-dim)] text-[var(--accent-danger)] px-1.5 py-0.5 rounded font-bold">PRIVATE</span>}
