@@ -40,6 +40,10 @@ installers/
 src-tauri/target/
 src-tauri/gen/
 src-tauri/binaries/
-graphify-out/
+# graphify cache and internal state
+graphify-out/.graphify_*
+graphify-out/cache/
+graphify-out/manifest.json
+graphify-out/cost.json
 *.spec
 
